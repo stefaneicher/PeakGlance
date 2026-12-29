@@ -28,8 +28,15 @@ import androidx.core.content.ContextCompat
 import androidx.core.graphics.scale
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.peakglance.Modell
+import app.peakglance.kern.Kanten
 import java.io.ByteArrayOutputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlin.math.acos
 import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
 
 @Composable
 fun Kamerabild(modell: Modell, drehung: Int) {
@@ -73,7 +80,39 @@ fun Kamerabild(modell: Modell, drehung: Int) {
         if (z != modell.zoom) modell.zoom = z
         k.cameraControl.setZoomRatio(z.toFloat())
     }
+    LaunchedEffect(kamera, modell) {
+        if (kamera == null) return@LaunchedEffect
+        while (true) {
+            delay(if (modell.eingerastet) 1500 else 500)
+            if (!modell.abgleichMoeglich) continue
+            // Nur bei ruhiger Hand, sonst passen Bild und Kompass zeitlich nicht zusammen
+            val vorher = modell.lage.matrix ?: continue
+            delay(120)
+            val blick = modell.blick ?: continue
+            val bild = sicht.bitmap ?: continue
+            delay(60)
+            if (winkel(vorher, modell.lage.matrix ?: continue) > 0.8 || blick.breite != bild.width) continue
+            val (px, b, h) = withContext(Dispatchers.Default) {
+                val s = Kanten.KURZ.toDouble() / min(bild.width, bild.height)
+                val b = (bild.width * s).roundToInt()
+                val h = (bild.height * s).roundToInt()
+                // In Stufen halbieren, sonst flimmern feine Kanten
+                var klein = bild
+                while (klein.width >= b * 2 && klein.height >= h * 2) klein = klein.scale(klein.width / 2, klein.height / 2)
+                klein = klein.scale(b, h)
+                Triple(IntArray(b * h).also { klein.getPixels(it, 0, b, 0, 0, b, h) }, b, h)
+            }
+            modell.gleicheAb(px, b, h, blick)
+        }
+    }
     AndroidView({ sicht }, Modifier.fillMaxSize())
+}
+
+/** Wie weit sich das Gerät zwischen zwei Drehmatrizen bewegt hat, in Grad */
+private fun winkel(a: FloatArray, b: FloatArray): Double {
+    var spur = 0.0
+    for (i in 0..8) spur += a[i] * b[i]
+    return Math.toDegrees(acos(((spur - 1) / 2).coerceIn(-1.0, 1.0)))
 }
 
 /** Brennweite durch lange Sensorseite. Daraus folgt der Bildwinkel. */

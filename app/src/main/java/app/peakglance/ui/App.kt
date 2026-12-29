@@ -72,6 +72,7 @@ private fun Ansicht(modell: Modell) {
     val live = modell.modus == Modus.LIVE
 
     LaunchedEffect(Unit) { while (true) withFrameNanos { zeit = it / 1e9 } }
+    LaunchedEffect(modell.linieZeigen) { if (modell.linieZeigen) { delay(3000); modell.linieZeigen = false } }
     // Was im Fadenkreuz ruht, wird vorgestellt
     LaunchedEffect(zeichner) {
         var vorher: SzenenObjekt? = null
@@ -91,7 +92,7 @@ private fun Ansicht(modell: Modell) {
     ) {
         val t = zeit
         val blick = modell.blickFuer(size.width.toInt(), size.height.toInt(), drehung)
-        val optionen = Optionen(live, modell.arten, modell.ziel, modell.gefunden, modell.ausrichten, oben, unten)
+        val optionen = Optionen(live, modell.arten, modell.ziel, modell.gefunden, modell.ausrichten || modell.linieZeigen, oben, unten)
         drawIntoCanvas { zeichner.zeichne(it.nativeCanvas, modell.szene, modell.panorama, blick, optionen, t) }
     }
 }
@@ -120,10 +121,10 @@ private fun Bedienung(modell: Modell, starteLive: () -> Unit, oeffne: (Blatt) ->
                 }
             }
             when {
-                modell.ausrichten -> Meldung("Zieh die gelbe Linie auf den echten Horizont.", "Fertig", { modell.ausrichten = false }, "Zurücksetzen", modell::ausrichtungZuruecksetzen)
+                modell.ausrichten -> Meldung("Die App sucht die Berge im Bild selbst. Klappt es nicht, zieh die gelbe Linie auf die echte Berglinie.", "Fertig", { modell.ausrichten = false }, "Zurücksetzen", modell::ausrichtungZuruecksetzen)
                 modell.hinweis != null -> Meldung(modell.hinweis!!, "Nochmal", modell::nochmal, "Schliessen", { modell.hinweis = null })
                 live && !modell.lage.hatKompass -> Meldung("Dieses Gerät hat keinen Kompass. Dreh die Einblendung mit dem Finger.")
-                live && modell.lage.kompassUngenau -> Meldung("Der Kompass ist ungenau. Beweg das Handy in einer Acht oder richte die Einblendung von Hand aus.")
+                live && modell.lage.kompassUngenau && !modell.eingerastet -> Meldung("Der Kompass ist ungenau. Halte das Handy ruhig auf die Berge, dann richtet sich die Einblendung aus.")
             }
         }
         if (modell.laedt && modell.szene == null) Column(Modifier.align(Alignment.Center).background(Tafel, RoundedCornerShape(12.dp)).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -134,9 +135,9 @@ private fun Bedienung(modell: Modell, starteLive: () -> Unit, oeffne: (Blatt) ->
         Column(Modifier.align(Alignment.BottomCenter).widthIn(max = 560.dp).fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
             modell.auswahl?.let { Karte(modell, it) }
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-                Knopf(if (live) "Virtuell" else "Live", Modifier.weight(1f), if (live) Zeichen.Berg else Zeichen.Kamera) { if (live) oeffne(Blatt.ORTE) else starteLive() }
+                Knopf(if (live) "Virtuell" else "Live", Modifier.weight(1.25f), if (live) Zeichen.Berg else Zeichen.Kamera) { if (live) oeffne(Blatt.ORTE) else starteLive() }
                 Knopf("${modell.punkte} P", Modifier.weight(1f), Zeichen.Buch) { oeffne(Blatt.BUCH) }
-                Knopf("Fragen", Modifier.weight(1.2f), Zeichen.Gespraech, stark = true) { oeffne(Blatt.GESPRAECH) }
+                Knopf("Fragen", Modifier.weight(1.25f), Zeichen.Gespraech, stark = true) { oeffne(Blatt.GESPRAECH) }
             }
         }
         AnimatedVisibility(modell.neuerFund != null, Modifier.align(Alignment.Center)) {
@@ -159,7 +160,7 @@ private fun Peilung(modell: Modell) {
     LaunchedEffect(Unit) {
         while (true) {
             val b = modell.blick
-            text = listOfNotNull(b?.let { "${himmelsrichtung(it.azimut)} ${it.azimut.roundToInt() % 360}°" }, modell.szene?.let { "${it.augHoehe.roundToInt()} m ü. M." }).joinToString("  ")
+            text = listOfNotNull(b?.let { "${himmelsrichtung(it.azimut)} ${it.azimut.roundToInt() % 360}°" }, modell.szene?.let { "${it.augHoehe.roundToInt()} m ü. M." }, if (modell.modus == Modus.LIVE && modell.szene != null) (if (modell.eingerastet) "ausgerichtet" else "sucht Berge") else null).joinToString("  ")
             delay(150)
         }
     }

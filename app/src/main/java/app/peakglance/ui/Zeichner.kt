@@ -65,6 +65,8 @@ class Zeichner(private val dp: Float) {
     private val p = FloatArray(2)
     private val q = FloatArray(2)
     private val belegt = ArrayList<RectF>()
+    /** Tafeln kommen erst nach allen Stangen, damit keine Stange über einer Schrift liegt */
+    private val tafeln = ArrayList<() -> Unit>()
 
     val treffer = ArrayList<Pair<RectF, SzenenObjekt>>()
     var imVisier: SzenenObjekt? = null
@@ -199,6 +201,8 @@ class Zeichner(private val dp: Float) {
             if (!namen.add("$art${x.objekt.name}")) continue
             if (schild(c, x, p[0], p[1], b, o)) zahl[art.ordinal]++
         }
+        tafeln.forEach { it() }
+        tafeln.clear()
     }
 
     /** Wegweiser mit Stange. Gelb und spitz für Gipfel wie am Wanderweg, weiss für Bahnen, Pistenfarbe für Pisten. */
@@ -222,10 +226,14 @@ class Zeichner(private val dp: Float) {
 
         val r = RectF()
         var stufe = 0
+        var darunter = false
         while (true) {
-            val unten = py - (if (gipfel) 26 + stufe * 19 else 10 + stufe * 11) * dp
+            val abstand = (if (gipfel) 26 + stufe * 19 else 10 + stufe * 11) * dp
+            val unten = if (darunter) py + abstand + hoehe else py - abstand
             r.set(x0 - (if (links) spitze else 0f), unten - hoehe, x0 + breite + (if (links) 0f else spitze), unten)
-            if (r.top < o.obererRand) return false
+            // Ein hoher Gipfel dicht unter der Kopfzeile bekommt sein Schild nach unten
+            if (r.top < o.obererRand) { if (!gipfel) return false; darunter = true; stufe = 0; continue }
+            if (r.bottom > b.hoehe - o.untererRand) return false
             if (belegt.none { RectF.intersects(it, r) }) break
             if (++stufe > (if (gipfel) 11 else 3)) return false
         }
@@ -237,26 +245,28 @@ class Zeichner(private val dp: Float) {
         val tinte = if (art == Art.GIPFEL || art == Art.BAHN || x.objekt.schwierigkeit == app.peakglance.kern.Schwierigkeit.GELB) 0xFF101C28.toInt() else Color.WHITE
         val blass = if (x.sichtbar) 255 else 170
 
-        strich.color = 0xB0101C28.toInt(); strich.strokeWidth = 3.4f * dp; c.drawLine(px, r.bottom, px, py, strich)
-        strich.color = 0xFFF7FAFC.toInt(); strich.strokeWidth = 1.4f * dp; c.drawLine(px, r.bottom, px, py, strich)
+        strich.color = 0xB0101C28.toInt(); strich.strokeWidth = 3.4f * dp; c.drawLine(px, if (darunter) r.top else r.bottom, px, py, strich)
+        strich.color = 0xFFF7FAFC.toInt(); strich.strokeWidth = 1.4f * dp; c.drawLine(px, if (darunter) r.top else r.bottom, px, py, strich)
         if (gipfel) { flaeche.color = 0xFF101C28.toInt(); c.drawCircle(px, py, 4 * dp, flaeche); flaeche.color = if (gefunden) SIGNAL else Color.WHITE; c.drawCircle(px, py, 2.6f * dp, flaeche) }
 
-        pfad.rewind()
-        val mitte = (r.top + r.bottom) / 2
-        if (!gipfel) pfad.addRoundRect(r, 4 * dp, 4 * dp, Path.Direction.CW) else if (links) {
-            pfad.moveTo(r.left, mitte); pfad.lineTo(r.left + spitze, r.top); pfad.lineTo(r.right, r.top); pfad.lineTo(r.right, r.bottom); pfad.lineTo(r.left + spitze, r.bottom); pfad.close()
-        } else {
-            pfad.moveTo(r.left, r.top); pfad.lineTo(r.right - spitze, r.top); pfad.lineTo(r.right, mitte); pfad.lineTo(r.right - spitze, r.bottom); pfad.lineTo(r.left, r.bottom); pfad.close()
+        tafeln += {
+            pfad.rewind()
+            val mitte = (r.top + r.bottom) / 2
+            if (!gipfel) pfad.addRoundRect(r, 4 * dp, 4 * dp, Path.Direction.CW) else if (links) {
+                pfad.moveTo(r.left, mitte); pfad.lineTo(r.left + spitze, r.top); pfad.lineTo(r.right, r.top); pfad.lineTo(r.right, r.bottom); pfad.lineTo(r.left + spitze, r.bottom); pfad.close()
+            } else {
+                pfad.moveTo(r.left, r.top); pfad.lineTo(r.right - spitze, r.top); pfad.lineTo(r.right, mitte); pfad.lineTo(r.right - spitze, r.bottom); pfad.lineTo(r.left, r.bottom); pfad.close()
+            }
+            strich.color = if (art == Art.PISTE) Color.WHITE else 0xFF101C28.toInt(); strich.strokeWidth = 2.4f * dp; c.drawPath(pfad, strich)
+            flaeche.color = grund; flaeche.alpha = blass; c.drawPath(pfad, flaeche); flaeche.alpha = 255
+    
+            schrift.color = tinte
+            schrift.typeface = fett
+            schrift.textSize = (if (klein) 12f else 14.5f) * dp
+            val tx = x0 + 8 * dp
+            c.drawText(name, tx, r.top + (if (klein) 14.4f else 15.5f) * dp, schrift)
+            if (gipfel) { schrift.typeface = normal; schrift.textSize = 11.5f * dp; c.drawText(zusatz, tx, r.top + 28.5f * dp, schrift) }
         }
-        strich.color = if (art == Art.PISTE) Color.WHITE else 0xFF101C28.toInt(); strich.strokeWidth = 2.4f * dp; c.drawPath(pfad, strich)
-        flaeche.color = grund; flaeche.alpha = blass; c.drawPath(pfad, flaeche); flaeche.alpha = 255
-
-        schrift.color = tinte
-        schrift.typeface = fett
-        schrift.textSize = (if (klein) 12f else 14.5f) * dp
-        val tx = x0 + 8 * dp
-        c.drawText(name, tx, r.top + (if (klein) 14.4f else 15.5f) * dp, schrift)
-        if (gipfel) { schrift.typeface = normal; schrift.textSize = 11.5f * dp; c.drawText(zusatz, tx, r.top + 28.5f * dp, schrift) }
         return true
     }
 

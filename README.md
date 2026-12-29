@@ -18,7 +18,9 @@ Für «Fragen» braucht es einen eigenen API-Schlüssel von [platform.claude.com
 
 ## Genauigkeit
 
-Der Kompass im Handy liegt oft 5 bis 15° daneben, vor allem in Gondeln und neben Stahlmasten. Mit dem Kreuzpfeil oben zieht man die gelbe Linie auf den echten Horizont, danach stimmt alles.
+Der Kompass im Handy liegt oft 5 bis 15° daneben, in Zug und Gondel auch mehr. Die App sucht darum die berechnete Berglinie im Kamerabild und richtet die Einblendung danach aus. Halte das Handy dafür kurz ruhig auf die Berge. Oben steht erst «sucht Berge», dann «ausgerichtet», und die gelbe Linie erscheint für drei Sekunden. Das Bild bleibt dabei auf dem Gerät.
+
+Im Nebel, bei Nacht oder ohne markante Berge klappt das nicht. Dann zieht man mit dem Kreuzpfeil oben die gelbe Linie von Hand auf die echte Berglinie.
 
 ## Daten
 
@@ -32,6 +34,6 @@ Einmal geladene Orte bleiben auf dem Gerät und gehen danach ohne Netz.
 
 ## Entwickeln
 
-- `kern/` rechnet ohne Android: `Geo` Richtung und Erdkrümmung, `Gelaende` Höhenmodell, `Panorama` Sichtprüfung und Landschaftsbild, `Blick` Projektion, `Szene` alles zusammen
+- `kern/` rechnet ohne Android: `Geo` Richtung und Erdkrümmung, `Gelaende` Höhenmodell, `Panorama` Sichtprüfung und Landschaftsbild, `Blick` Projektion, `Abgleich` Berglinie im Kamerabild, `Szene` alles zusammen
 - `Daten` lädt und speichert, `Lage` liest Sensoren, `Bergfuehrer` spricht mit Claude, `ui/Zeichner` malt die Einblendung
 - `gradle testDebugUnitTest assembleDebug` prüft und baut. Mit `PEAKGLANCE_BILDER=<Ordner>` rechnet `AussichtTest` zusätzlich die echte Landschaft und legt Bilder ab. Das braucht Internet

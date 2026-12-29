@@ -10,10 +10,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import app.peakglance.kern.Abgleich
 import app.peakglance.kern.Art
 import app.peakglance.kern.Blick
 import app.peakglance.kern.Gelaende
 import app.peakglance.kern.Geo
+import app.peakglance.kern.Kanten
 import app.peakglance.kern.Lagebericht
 import app.peakglance.kern.Ort
 import app.peakglance.kern.Szene
@@ -27,6 +29,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import kotlin.math.abs
 
 enum class Modus { START, LIVE, VIRTUELL }
 
@@ -75,6 +78,15 @@ class Modell(app: Application) : AndroidViewModel(app) {
     var optik = Blick.STANDARD_OPTIK
     private var korrekturAz = 0.0
     private var korrekturNeigung = 0.0
+    // Dorthin gleitet die Korrektur, damit die Schilder nicht springen
+    private var sollAz = 0.0
+    private var sollNeigung = 0.0
+    /** Die Berglinie im Kamerabild wurde erkannt */
+    var eingerastet by mutableStateOf(false); private set
+    /** Die gelbe Linie kurz zeigen, wenn der Abgleich sitzt */
+    var linieZeigen by mutableStateOf(false)
+    private var vermutet: Double? = null
+    private var ohneTreffer = 0
 
     /** Zuletzt gezeichneter Blick, auch für die Lage an die KI */
     @Volatile var blick: Blick? = null
@@ -103,6 +115,7 @@ class Modell(app: Application) : AndroidViewModel(app) {
         laden?.cancel()
         szene = null; panorama = null; ziel = null; auswahl = null; hinweis = null; ausrichten = false; laedt = false
         zoom = 1.0
+        ausrichtungZuruecksetzen()
     }
 
     private fun standort(l: Location) {
@@ -156,6 +169,8 @@ class Modell(app: Application) : AndroidViewModel(app) {
     fun blickFuer(breite: Int, hoehe: Int, drehung: Int): Blick {
         val live = modus == Modus.LIVE
         val sensor = lage.matrix
+        korrekturAz = drehung(0.0, korrekturAz + drehung(korrekturAz, sollAz) * 0.15)
+        korrekturNeigung += (sollNeigung - korrekturNeigung) * 0.15
         val m = if (live && sensor != null) Blick.ausSensor(sensor, drehung, lage.missweisung + korrekturAz, korrekturNeigung) else Blick.matrix(virtuellAz, virtuellNeigung)
         return Blick(m, Blick.brennweite(if (live) optik else 0.62, breite, hoehe, zoom), breite, hoehe).also { blick = it }
     }
@@ -171,10 +186,52 @@ class Modell(app: Application) : AndroidViewModel(app) {
         } else if (ausrichten) {
             korrekturAz = drehung(0.0, korrekturAz - az)
             korrekturNeigung = (korrekturNeigung + ne).coerceIn(-10.0, 10.0)
+            sollAz = korrekturAz; sollNeigung = korrekturNeigung
+            // Von Hand gesetzt gilt als richtig, der Abgleich stellt danach nur noch fein nach
+            eingerastet = true; ohneTreffer = 0
         }
     }
 
-    fun ausrichtungZuruecksetzen() { korrekturAz = 0.0; korrekturNeigung = 0.0 }
+    fun ausrichtungZuruecksetzen() {
+        korrekturAz = 0.0; korrekturNeigung = 0.0; sollAz = 0.0; sollNeigung = 0.0
+        eingerastet = false; linieZeigen = false; vermutet = null; ohneTreffer = 0
+    }
+
+    val abgleichMoeglich get() = modus == Modus.LIVE && szene != null && lage.matrix != null && !ausrichten
+
+    /**
+     * Legt die berechnete Berglinie auf die im Kamerabild. [argb] ist der sichtbare Ausschnitt, verkleinert,
+     * [b] der Blick bei der Aufnahme.
+     */
+    suspend fun gleicheAb(argb: IntArray, breite: Int, hoehe: Int, b: Blick) {
+        val s = szene ?: return
+        // Gleitet die Korrektur noch, gehört sie nicht sicher zu diesem Bild
+        if (abs(drehung(korrekturAz, sollAz)) > 0.05 || abs(sollNeigung - korrekturNeigung) > 0.05) return
+        val az = korrekturAz
+        val ne = korrekturNeigung
+        val nah = eingerastet
+        val t = withContext(Dispatchers.Default) {
+            // Sitzt es schon, nur noch in der Nähe suchen. Sonst rund um den Kompass, der weit daneben liegen kann.
+            val (von, bis) = if (nah) -8.0 to 8.0 else -az - 60 to -az + 60
+            Abgleich.suche(Kanten(argb, breite, hoehe), s.panorama.horizont, b.m, b.f * breite / b.breite, von, bis)
+        }
+        if (!abgleichMoeglich || szene !== s || nah != eingerastet) return
+        val neuAz = drehung(0.0, az + t.azimut)
+        val passt = (if (nah) t.haelt else t.eindeutig) && abs(ne + t.neigung) <= 8
+        if (nah) {
+            if (passt) { sollAz = neuAz; sollNeigung = ne + t.neigung; ohneTreffer = 0 }
+            // Der Blick in den Wald sagt nichts. Erst nach vielen Fehlversuchen wieder weit suchen.
+            else if (++ohneTreffer > 12) { eingerastet = false; vermutet = null }
+            return
+        }
+        // Zweimal hintereinander dieselbe Lage, sonst war es Zufall
+        val v = vermutet
+        vermutet = if (passt) neuAz else null
+        if (passt && v != null && abs(drehung(v, neuAz)) < 2) {
+            sollAz = neuAz; sollNeigung = ne + t.neigung
+            eingerastet = true; linieZeigen = true; ohneTreffer = 0
+        }
+    }
 
     fun zeige(o: SzenenObjekt) {
         ziel = o
