@@ -125,6 +125,8 @@ fun EinstellungenBlatt(modell: Modell, zu: () -> Unit) = Blattrahmen(zu) {
         }
         Text("An Claude gehen deine Frage, Höhe, Blickrichtung und die Liste der Objekte in der Nähe, ein Foto nur, wenn du es einschaltest. Die Karte wird mit einem auf rund 5 km gerundeten Ort abgefragt.", color = Firn, fontSize = 14.sp, lineHeight = 20.sp)
         Text("Karte: © OpenStreetMap-Mitwirkende (ODbL). Höhen: Terrain Tiles, Mapzen und Partner. Nicht zur Tourenplanung geeignet. Der Betrieb von Bahnen und Pisten ist nicht enthalten.", color = Firn, fontSize = 14.sp, lineHeight = 20.sp)
+        val context = LocalContext.current
+        Text("PeakGlance " + remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }, color = Firn, fontSize = 14.sp)
     }
 }
 

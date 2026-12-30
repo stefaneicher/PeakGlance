@@ -17,6 +17,8 @@ class Kanten(argb: IntArray, val breite: Int, val hoehe: Int) {
     internal val gy = FloatArray(argb.size * 3)
     /** Mittlere Unruhe im Streifen darüber. Himmel ist glatt, Wald und Fels sind es nicht. */
     internal val darueber = FloatArray(argb.size)
+    /** Dasselbe viel weiter hinauf. Zeigt, ob über der Linie noch Berg steht. Ein Seil quer durchs Bild fällt kaum ins Gewicht. */
+    internal val weitDarueber = FloatArray(argb.size)
     internal val bekannt = BooleanArray(argb.size)
 
     init {
@@ -51,12 +53,27 @@ class Kanten(argb: IntArray, val breite: Int, val hoehe: Int) {
             for (t in 4..12 step 2) s += unruhe[(y - t) * b + x]
             darueber[y * b + x] = s / 5
         }
+        for (x in 0 until b) {
+            val summe = FloatArray(hoehe + 1)
+            val zahl = IntArray(hoehe + 1)
+            for (y in 0 until hoehe) {
+                val i = y * b + x
+                summe[y + 1] = summe[y] + if (bekannt[i]) min(unruhe[i], 8f) else 0f
+                zahl[y + 1] = zahl[y] + if (bekannt[i]) 1 else 0
+            }
+            for (y in RAND_OBEN until hoehe) {
+                val von = max(0, y - WEIT)
+                val n = zahl[y - 4] - zahl[von]
+                weitDarueber[y * b + x] = if (n < 5) 0f else (summe[y - 4] - summe[von]) / n
+            }
+        }
     }
 
     companion object {
         /** So lang soll die kurze Bildseite sein */
         const val KURZ = 180
         internal const val RAND_OBEN = 12
+        private const val WEIT = 60
     }
 }
 
@@ -66,9 +83,31 @@ class Kanten(argb: IntArray, val breite: Int, val hoehe: Int) {
  */
 class Treffer(val azimut: Double, val neigung: Double, val guete: Double, val zweite: Double) {
     /** Klar besser als jede andere Lage. Bei flachem Horizont oder im Zimmer trifft das nicht zu. */
-    val eindeutig get() = guete >= 0.24 && guete >= zweite * 1.7
+    val eindeutig get() = (guete >= 0.36 && guete >= zweite * 1.7) || (guete >= 0.24 && guete >= zweite * 2.5)
     /** Genügt, um eine schon gefundene Lage nachzustellen */
     val haelt get() = guete >= 0.22 && guete >= zweite * 1.25
+    /** Für sich allein zu wenig, zusammen mit anderen Blickrichtungen aber aussagekräftig */
+    val wahrscheinlich get() = eindeutig || (guete >= 0.35 && guete >= zweite * 1.2)
+}
+
+/** Entscheidet, wann genug Bilder dieselbe Korrektur ergeben. */
+class Einrasten {
+    private class Fund(val korrektur: Double, val richtung: Double, val eindeutig: Boolean)
+    private val funde = ArrayDeque<Fund>()
+
+    /** [korrektur] des Kompasses laut [t], [richtung] der Kamera laut Kompass. Wahr, wenn sie gilt. */
+    fun pruefe(t: Treffer, korrektur: Double, richtung: Double): Boolean {
+        // Unscharfe Bilder zwischendurch zählen nicht, widersprechende werfen die alten hinaus
+        if (!t.wahrscheinlich) { if (funde.isNotEmpty()) funde.removeFirst(); return false }
+        funde.removeAll { abs(drehung(it.korrektur, korrektur)) > 4 }
+        funde += Fund(korrektur, richtung, t.eindeutig)
+        if (funde.size > 6) funde.removeFirst()
+        if (t.eindeutig && funde.count { it.eindeutig && abs(drehung(it.korrektur, korrektur)) < 2 } >= 2) return true
+        // Derselbe Zufall trifft nicht in mehreren Richtungen zu
+        return funde.size >= 3 && funde.maxOf { abs(drehung(it.richtung, richtung)) } >= 8
+    }
+
+    fun leere() = funde.clear()
 }
 
 /** Sucht die berechnete Berglinie im Kamerabild. Der Kompass gibt nur vor, wo ungefähr. */
@@ -187,9 +226,14 @@ object Abgleich {
                     if (y < Kanten.RAND_OBEN || y >= h - 3) continue
                     val o = y * b + spalte[j]
                     if (!k.bekannt[o]) continue
-                    var staerkste = 0f
-                    for (t in -spiel..spiel) staerkste = max(staerkste, kante[(d - von + spiel + t) * zahl + j] * (1 - 0.12f * abs(t)))
-                    summe += ((staerkste - strafe * k.darueber[o]) / 6).coerceIn(-0.6f, 1f) * gewicht[j]
+                    // Je weiter die Kante neben der Linie liegt, desto weniger zählt sie, auch wenn sie stark ist
+                    var staerkste = -0.6f
+                    for (t in -spiel..spiel) {
+                        val s = ((kante[(d - von + spiel + t) * zahl + j] - strafe * k.darueber[o]) / 6).coerceAtMost(1f)
+                        staerkste = max(staerkste, if (s > 0) s * (1 - 0.45f * abs(t)) else s)
+                    }
+                    if (strafe > 1) staerkste = max(-0.6f, staerkste - 0.3f * max(0f, k.weitDarueber[o] - 1.5f))
+                    summe += staerkste * gewicht[j]
                     gross += gewicht[j]
                 }
                 val g = summe / max(gross, 0.35 * b)

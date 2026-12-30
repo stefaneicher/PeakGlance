@@ -68,7 +68,7 @@ class AbgleichTest {
         val flach = pruefe(FloatArray(Panorama.BREITE) { 2f }, 100.0, 120.0, false)
         assertFalse("flacher Horizont", flach.eindeutig)
         val z = Random(3)
-        for (n in 1..12) {
+        for (n in 1..60) {
             // Zimmer: glatte Wände mit Kanten in allen Richtungen
             val kanten = List(9) { Triple(z.nextDouble(-1.0, 1.0), z.nextDouble(-1.0, 1.0), z.nextDouble(-150.0, 150.0)) to z.nextInt(-45, 45) }
             val px = IntArray(b * h) { i ->
@@ -76,9 +76,20 @@ class AbgleichTest {
                 (255 shl 24) or (c shl 16) or (c shl 8) or c
             }
             val t = Abgleich.suche(Kanten(px, b, h), berge, Blick.matrix(n * 30.0, 0.0), f, -60.0, 60.0)
-            println("Zimmer $n: Güte ${t.guete} zweite ${t.zweite}")
+            if (t.guete > 0.24 && t.guete > 1.4 * t.zweite) println("Zimmer $n: Güte ${t.guete} zweite ${t.zweite}")
             assertFalse("Zimmer $n", t.eindeutig)
         }
+    }
+
+    @Test fun `mehrere Blickrichtungen zusammen genuegen`() {
+        val klar = Treffer(0.0, 0.0, 0.7, 0.2)
+        val knapp = Treffer(0.0, 0.0, 0.5, 0.4)
+        val nichts = Treffer(0.0, 0.0, 0.2, 0.2)
+        Einrasten().run { assertFalse(pruefe(klar, 25.0, 60.0)); assertTrue(pruefe(klar, 26.0, 60.0)) }
+        Einrasten().run { assertFalse(pruefe(klar, 25.0, 60.0)); assertFalse(pruefe(klar, -10.0, 60.0)) }
+        // Dasselbe Bild immer wieder beweist nichts, ein Schwenk schon
+        Einrasten().run { repeat(10) { assertFalse(pruefe(knapp, 25.0, 60.0)) } ; assertTrue(pruefe(knapp, 26.0, 70.0)) }
+        Einrasten().run { pruefe(knapp, 25.0, 60.0); repeat(3) { assertFalse(pruefe(nichts, 25.0, 65.0)) }; assertFalse(pruefe(knapp, 25.0, 80.0)) }
     }
 
     @Test fun `Drehen entspricht der Kompasskorrektur`() =

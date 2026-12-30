@@ -12,13 +12,13 @@ Die Kabinen an den Bahnen sind Schmuck. Ob eine Bahn läuft oder eine Piste offe
 
 ## Installieren
 
-Unter **Actions** den neuesten Lauf öffnen und `peakglance-android` herunterladen. Android 8 oder neuer.
+Unter **Actions** den neuesten Lauf öffnen und `peakglance-android` herunterladen. Android 8 oder neuer. Welche Version läuft, steht unten in den Einstellungen.
 
 Für «Fragen» braucht es einen eigenen API-Schlüssel von [platform.claude.com](https://platform.claude.com). Er wird in der App eingetragen und mit dem Android Keystore verschlüsselt. Für eine Veröffentlichung im Play Store gehört stattdessen ein eigener Server dazwischen, damit niemand einen Schlüssel braucht. Das Modell `claude-opus-5-6` verlangt 30 Tage Datenaufbewahrung bei Anthropic. Lehnt es eine Frage ab, springt automatisch ein anderes Claude-Modell ein.
 
 ## Genauigkeit
 
-Der Kompass im Handy liegt oft 5 bis 15° daneben, in Zug und Gondel auch mehr. Die App sucht darum die berechnete Berglinie im Kamerabild und richtet die Einblendung danach aus. Halte das Handy dafür kurz ruhig auf die Berge. Oben steht erst «sucht Berge», dann «ausgerichtet», und die gelbe Linie erscheint für drei Sekunden. Das Bild bleibt dabei auf dem Gerät.
+Der Kompass im Handy liegt oft 5 bis 15° daneben, in Zug und Gondel auch mehr. Die App sucht darum die berechnete Berglinie im Kamerabild und richtet die Einblendung danach aus. Halte das Handy dafür kurz ruhig auf die Berge. Reicht ein Blick nicht, hilft langsames Schwenken mit kurzen Pausen. Oben steht erst «sucht Berge», dann «ausgerichtet», und die gelbe Linie erscheint für drei Sekunden. Das Bild bleibt dabei auf dem Gerät.
 
 Im Nebel, bei Nacht oder ohne markante Berge klappt das nicht. Dann zieht man mit dem Kreuzpfeil oben die gelbe Linie von Hand auf die echte Berglinie.
 

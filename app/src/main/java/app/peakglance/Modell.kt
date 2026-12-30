@@ -13,6 +13,7 @@ import androidx.lifecycle.viewModelScope
 import app.peakglance.kern.Abgleich
 import app.peakglance.kern.Art
 import app.peakglance.kern.Blick
+import app.peakglance.kern.Einrasten
 import app.peakglance.kern.Gelaende
 import app.peakglance.kern.Geo
 import app.peakglance.kern.Kanten
@@ -85,7 +86,7 @@ class Modell(app: Application) : AndroidViewModel(app) {
     var eingerastet by mutableStateOf(false); private set
     /** Die gelbe Linie kurz zeigen, wenn der Abgleich sitzt */
     var linieZeigen by mutableStateOf(false)
-    private var vermutet: Double? = null
+    private val einrasten = Einrasten()
     private var ohneTreffer = 0
 
     /** Zuletzt gezeichneter Blick, auch für die Lage an die KI */
@@ -194,7 +195,7 @@ class Modell(app: Application) : AndroidViewModel(app) {
 
     fun ausrichtungZuruecksetzen() {
         korrekturAz = 0.0; korrekturNeigung = 0.0; sollAz = 0.0; sollNeigung = 0.0
-        eingerastet = false; linieZeigen = false; vermutet = null; ohneTreffer = 0
+        eingerastet = false; linieZeigen = false; einrasten.leere(); ohneTreffer = 0
     }
 
     val abgleichMoeglich get() = modus == Modus.LIVE && szene != null && lage.matrix != null && !ausrichten
@@ -217,17 +218,14 @@ class Modell(app: Application) : AndroidViewModel(app) {
         }
         if (!abgleichMoeglich || szene !== s || nah != eingerastet) return
         val neuAz = drehung(0.0, az + t.azimut)
-        val passt = (if (nah) t.haelt else t.eindeutig) && abs(ne + t.neigung) <= 8
+        val passt = t.haelt && abs(ne + t.neigung) <= 8
         if (nah) {
             if (passt) { sollAz = neuAz; sollNeigung = ne + t.neigung; ohneTreffer = 0 }
             // Der Blick in den Wald sagt nichts. Erst nach vielen Fehlversuchen wieder weit suchen.
-            else if (++ohneTreffer > 12) { eingerastet = false; vermutet = null }
+            else if (++ohneTreffer > 12) { eingerastet = false; einrasten.leere() }
             return
         }
-        // Zweimal hintereinander dieselbe Lage, sonst war es Zufall
-        val v = vermutet
-        vermutet = if (passt) neuAz else null
-        if (passt && v != null && abs(drehung(v, neuAz)) < 2) {
+        if (abs(ne + t.neigung) <= 8 && einrasten.pruefe(t, neuAz, norm360(b.azimut - az))) {
             sollAz = neuAz; sollNeigung = ne + t.neigung
             eingerastet = true; linieZeigen = true; ohneTreffer = 0
         }
